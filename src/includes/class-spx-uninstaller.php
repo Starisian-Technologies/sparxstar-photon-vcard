@@ -33,6 +33,13 @@ final class Uninstaller {
 	private const REMOVE_DATA_OPTION_KEY = 'sparxstar_photon_vcard_remove_data_on_uninstall';
 
 	/**
+	 * Cached network opt-in for the duration of one uninstall run.
+	 *
+	 * @var bool|null
+	 */
+	private static ?bool $remove_from_network_option = null;
+
+	/**
 	 * Execute all cleanup routines in sequence.
 	 *
 	 * Handles both single-site and multisite uninstalls.
@@ -41,6 +48,8 @@ final class Uninstaller {
 	 */
 	public static function run(): void {
 		$remove_user_data = false;
+
+		self::$remove_from_network_option = null;
 
 		if ( function_exists( 'is_multisite' ) && is_multisite() && function_exists( 'get_sites' ) ) {
 			$sites = get_sites(
@@ -88,6 +97,10 @@ final class Uninstaller {
 			self::delete_user_meta();
 		}
 
+		if ( function_exists( 'is_multisite' ) && is_multisite() && function_exists( 'delete_site_option' ) ) {
+			delete_site_option( self::REMOVE_DATA_OPTION_KEY );
+		}
+
 		wp_cache_flush();
 	}
 
@@ -111,14 +124,16 @@ final class Uninstaller {
 			$remove_from_constant = (bool) SPARXSTAR_PHOTON_VCARD_REMOVE_DATA_ON_UNINSTALL;
 		}
 
-		$remove_from_site_option    = (bool) get_option( self::REMOVE_DATA_OPTION_KEY, false );
-		$remove_from_network_option = false;
+		$remove_from_site_option = (bool) get_option( self::REMOVE_DATA_OPTION_KEY, false );
 
-		if ( function_exists( 'is_multisite' ) && is_multisite() ) {
-			$remove_from_network_option = (bool) get_site_option( self::REMOVE_DATA_OPTION_KEY, false );
+		if ( null === self::$remove_from_network_option ) {
+			self::$remove_from_network_option = ( function_exists( 'is_multisite' ) && is_multisite() )
+				? (bool) get_site_option( self::REMOVE_DATA_OPTION_KEY, false )
+				: false;
 		}
 
-		$remove_user_data = $remove_from_constant || $remove_from_site_option || $remove_from_network_option;
+		$remove_from_network_option = self::$remove_from_network_option;
+		$remove_user_data           = $remove_from_constant || $remove_from_site_option || $remove_from_network_option;
 
 		/**
 		 * Filter whether uninstall should remove user-owned plugin data.
@@ -155,10 +170,6 @@ final class Uninstaller {
 	private static function delete_options(): void {
 		delete_option( 'sparxstar_photon_vcard_options' );
 		delete_option( self::REMOVE_DATA_OPTION_KEY );
-
-		if ( function_exists( 'is_multisite' ) && is_multisite() && function_exists( 'delete_site_option' ) ) {
-			delete_site_option( self::REMOVE_DATA_OPTION_KEY );
-		}
 	}
 
 	/**
